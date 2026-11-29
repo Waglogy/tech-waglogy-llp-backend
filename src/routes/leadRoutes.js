@@ -7,8 +7,10 @@ const {
   updateLead,
   deleteLead,
   getLeadStats,
-  convertLead
+  convertLead,
+  createPublicLead
 } = require('../controllers/leadController');
+const rateLimit = require('express-rate-limit');
 const { protect } = require('../middleware/auth');
 const { validate } = require('../middleware/validation');
 
@@ -36,7 +38,39 @@ const leadFields = (required) => [
   body('notes').optional().trim().isLength({ max: 2000 }).withMessage('Notes cannot exceed 2000 characters')
 ];
 
-// All routes require authentication.
+// --- Public lead capture (landing pages, e.g. /hospitality) ---
+// Only whitelisted fields are accepted; status, priority, value and ownership are
+// always set server-side so a public caller can never edit the pipeline.
+const publicLeadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { status: 'error', message: 'Too many submissions. Please try again later or WhatsApp us.' }
+});
+
+const PUBLIC_PACKAGES = ['Get Found', 'Get Booked', 'Hotel Pro', 'Group / Agency', 'Not sure yet'];
+const ATTRIBUTION_PATH = /^\/(?!\/)[^?#]*$/;
+
+const publicLeadFields = [
+  body('website_hp').optional().isEmpty().withMessage('Invalid submission'), // honeypot
+  body('name').trim().notEmpty().withMessage('Your name is required').isLength({ max: 100 }),
+  body('property').trim().notEmpty().withMessage('Property name is required').isLength({ max: 150 }),
+  body('location').trim().notEmpty().withMessage('Location is required').isLength({ max: 100 }),
+  body('phone').trim().notEmpty().withMessage('WhatsApp number is required')
+    .matches(/^[\d\s+\-()]{7,20}$/).withMessage('Please provide a valid phone number'),
+  body('email').optional({ checkFalsy: true }).trim().isEmail().withMessage('Please provide a valid email'),
+  body('link').optional({ checkFalsy: true }).trim().isLength({ max: 300 }),
+  body('package').optional({ checkFalsy: true }).isIn(PUBLIC_PACKAGES).withMessage('Invalid package'),
+  body('attribution').optional().isObject(),
+  body('attribution.landingPage').optional().isString().isLength({ max: 500 }).matches(ATTRIBUTION_PATH),
+  body('attribution.submissionPage').optional().isString().isLength({ max: 500 }).matches(ATTRIBUTION_PATH),
+  body('attribution.referrerHost').optional().isString().isLength({ max: 255 }).matches(/^[a-zA-Z0-9.-]*$/)
+];
+
+router.post('/public', publicLeadLimiter, publicLeadFields, validate, createPublicLead);
+
+// All routes below require authentication.
 router.use(protect);
 
 router
