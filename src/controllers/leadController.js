@@ -22,6 +22,43 @@ exports.createLead = asyncHandler(async (req, res) => {
 });
 
 /**
+ * @desc    Create a lead from a public landing-page form (e.g. /hospitality)
+ * @route   POST /api/v1/leads/public
+ * @access  Public (rate-limited). Pipeline fields are fixed server-side.
+ */
+exports.createPublicLead = asyncHandler(async (req, res) => {
+  const { name, property, location, phone, email, link, package: pkg, attribution } = req.body;
+
+  const notes = [
+    'Source: hospitality landing page — requested FREE AI visibility check.',
+    `Property: ${property}`,
+    `Location: ${location}`,
+    link ? `Website / Instagram / Maps: ${link}` : null,
+    pkg ? `Package interest: ${pkg}` : null,
+    attribution && attribution.landingPage ? `Landing page: ${attribution.landingPage}` : null,
+    attribution && attribution.referrerHost ? `Referrer: ${attribution.referrerHost}` : null,
+    `Submitted: ${new Date().toISOString()}`
+  ].filter(Boolean).join('\n');
+
+  await Lead.create({
+    name,
+    company: `${property}, ${location}`.slice(0, 200),
+    email: email || undefined,
+    phone,
+    service: `Hospitality — AI Visibility Check${pkg ? ` (${pkg})` : ''}`.slice(0, 200),
+    source: 'website',
+    priority: 'hot',
+    status: 'new',
+    value: 0,
+    nextFollowUpDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    notes
+  });
+
+  // Do not echo the stored record back to an unauthenticated caller.
+  res.status(201).json({ status: 'success', message: 'Thanks! We will send your free AI visibility check within 24 hours.' });
+});
+
+/**
  * @desc    Get all leads (paginated, filterable)
  * @route   GET /api/v1/leads
  * @access  Private
