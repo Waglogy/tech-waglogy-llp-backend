@@ -14,6 +14,12 @@ const app = express();
 // Security middleware
 app.use(helmet());
 
+// The API is not a website: keep api.waglogy.com out of Google's index.
+app.use((req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
 // CORS configuration - Allow all origins for now (update in production)
 const corsOptions = {
   origin: true, // Allow all origins (you can restrict this later)
